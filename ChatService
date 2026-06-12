@@ -1,0 +1,121 @@
+-- SERVER SCRIPT - Put in ServerScriptService and name it "ChatService"
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local remoteEvents = ReplicatedStorage:WaitForChild("ChatRemotes")
+local sendMessageRemote = remoteEvents:WaitForChild("SendMessage")
+local receiveMessageRemote = remoteEvents:WaitForChild("ReceiveMessage")
+local requestHistoryRemote = remoteEvents:WaitForChild("RequestHistory")
+local receiveHistoryRemote = remoteEvents:WaitForChild("ReceiveHistory")
+
+-- 🔧 CHANGE THESE TO YOUR USER IDs
+local admins = {
+	123456789,  -- ← REPLACE with YOUR UserId
+	-- 987654321  -- add more admins here
+}
+
+local chatHistory = {}
+local MAX_HISTORY = 100
+
+local function isAdmin(player)
+	for _, id in pairs(admins) do
+		if player.UserId == id then
+			return true
+		end
+	end
+	return false
+end
+
+local function addToHistory(player, message)
+	local entry = {
+		PlayerId = player.UserId,
+		PlayerName = player.Name,
+		Message = message,
+		Timestamp = os.time()
+	}
+	table.insert(chatHistory, 1, entry)
+	if #chatHistory > MAX_HISTORY then
+		table.remove(chatHistory)
+	end
+end
+
+local function broadcastMessage(player, message)
+	local data = {
+		Name = player.Name,
+		Message = message,
+		UserId = player.UserId
+	}
+	for _, otherPlayer in pairs(Players:GetPlayers()) do
+		receiveMessageRemote:FireClient(otherPlayer, data)
+	end
+end
+
+local function handleCommand(player, cmd)
+	if not isAdmin(player) then
+		sendMessageRemote:FireClient(player, {Error = "No permission."})
+		return
+	end
+
+	if cmd == "clearhistory" then
+		chatHistory = {}
+		sendMessageRemote:FireClient(player, {Success = "History cleared."})
+	elseif string.sub(cmd, 1, 4) == "kick " then
+		local targetName = string.sub(cmd, 6)
+		for _, target in pairs(Players:GetPlayers()) do
+			if target.Name:lower() == targetName:lower() then
+				target:Kick("Kicked by " .. player.Name)
+				broadcastMessage(player, "[ADMIN] Kicked " .. target.Name)
+				return
+			end
+		end
+		sendMessageRemote:FireClient(player, {Error = "Player not found."})
+	else
+		sendMessageRemote:FireClient(player, {Error = "Unknown command. Use: /clearhistory, /kick Name"})
+	end
+end
+
+local function onPlayerSendMessage(player, message)
+	if type(message) ~= "string" or #message == 0 or #message > 200 then
+		return
+	end
+
+	if string.sub(message, 1, 1) == "/" then
+		handleCommand(player, string.sub(message, 2))
+		return
+	end
+
+	addToHistory(player, message)
+	broadcastMessage(player, message)
+end
+
+local function sendHistoryToPlayer(player)
+	local limited = {}
+	for i = 1, math.min(#chatHistory, 30) do
+		table.insert(limited, chatHistory[i])
+	end
+	receiveHistoryRemote:FireClient(player, limited)
+end
+
+local function setupPlayer(player)
+	sendMessageRemote.OnServerEvent:Connect(function(plr, msg)
+		if plr == player then
+			onPlayerSendMessage(plr, msg)
+		end
+	end)
+
+	requestHistoryRemote.OnServerEvent:Connect(function(plr)
+		if plr == player then
+			sendHistoryToPlayer(plr)
+		end
+	end)
+
+	task.wait(0.5)
+	sendHistoryToPlayer(player)
+end
+
+for _, player in pairs(Players:GetPlayers()) do
+	task.spawn(setupPlayer, player)
+end
+Players.PlayerAdded:Connect(setupPlayer)
+
+print("Chat Service Loaded. Admins: " .. #admins)
