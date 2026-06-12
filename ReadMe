@@ -1,1 +1,3 @@
---Lol i made this with hard vibe coding---
+--so like first to make ts work create a folder in replicated storage name it "ChatRemotes" and inside da folder 
+add 4 remoteevents name em "ReceiveHistory", "ReceiveMessage","RequestHistory","SendMessage" 
+read freakin every first line of every script provided and u get the intsructions 
